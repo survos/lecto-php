@@ -3,8 +3,8 @@
 A PHP client for the [Lecto Translation API](https://lecto.ai/docs), including the LLM-powered v2 endpoint:
 context, per-text notes, formality and per-request glossaries.
 
-- **Any PSR-18 HTTP client.** Symfony HttpClient, Guzzle 7, or anything else; `LectoClient::create()` finds the one
-  you have installed.
+- **Any PSR-18 HTTP client.** Symfony HttpClient is the reference; Guzzle 7 or any other PSR-18 client works too.
+  `LectoClient::create()` finds whichever one you have installed.
 - **Typed requests and responses.** Readonly DTOs, enums, PHP 8.4.
 - **Batching that fits your plan.** `Batcher` packs any number of texts and target languages into as few requests
   as the plan's limits allow, and gives the results back merged and in order.
@@ -15,8 +15,10 @@ and LibreTranslate) lives in [survos/translator-bundle](https://github.com/survo
 
 ```bash
 composer require survos/lecto-php symfony/http-client nyholm/psr7
-# or: composer require survos/lecto-php guzzlehttp/guzzle
 ```
+
+Composer asks whether to trust the `php-http/discovery` plugin. Either answer works: the plugin only offers to
+install a missing HTTP client, and `LectoClient::create()` finds an installed one without it.
 
 ## Quick start
 
@@ -103,19 +105,18 @@ $lecto->translateJson(new JsonTranslateRequest($document, to: ['es'], from: 'en'
 ## Choosing the HTTP client
 
 ```php
-// Symfony HttpClient: Psr18Client is the client and both PSR-17 factories.
-$lecto = new LectoClient(new \Symfony\Component\HttpClient\Psr18Client(), $key);
+// Symfony HttpClient with your own options: Psr18Client is the client and both PSR-17 factories.
+$lecto = new LectoClient(new Psr18Client(HttpClient::create(['timeout' => 60])), $key);
 
-// Guzzle 7
-$factory = new \GuzzleHttp\Psr7\HttpFactory();
-$lecto = new LectoClient(new \GuzzleHttp\Client(['timeout' => 60]), $key, $factory, $factory);
+// Any other PSR-18 client: pass its PSR-17 request and stream factories too.
+$lecto = new LectoClient($psr18Client, $key, $requestFactory, $streamFactory);
 
 // Through RapidAPI
 $lecto = LectoClient::rapidApi($psr18Client, $rapidApiKey);
 ```
 
 The client sends one request per call and does not retry or cache. Wrap the HTTP client for retries
-(Symfony's `RetryableHttpClient`, a Guzzle retry middleware), or use translator-bundle, which adds both.
+(Symfony's `RetryableHttpClient`), or use translator-bundle, which adds both.
 
 ## Errors
 
@@ -130,7 +131,8 @@ All extend `Exception\LectoException`.
 
 ## Examples and tests
 
-`examples/` runs against the live API (`LECTO_API_KEY=... php examples/batch.php`). Tests run offline:
+[`examples/`](examples/) runs against the live API: one string, the v2 options, a large batch, and your own HTTP
+client (`LECTO_API_KEY=... php examples/batch.php`). Tests run offline:
 
 ```bash
 composer install && vendor/bin/phpunit

@@ -29,7 +29,6 @@ use Survos\Lecto\Model\TranslateResponse;
  *     echo $lecto->translateText('Hello, world!', to: 'es');
  *
  *     $lecto = new LectoClient(new Psr18Client(), $key);                // Symfony HttpClient, explicitly
- *     $lecto = new LectoClient(new \GuzzleHttp\Client(), $key, new HttpFactory(), new HttpFactory()); // Guzzle
  *
  * One method per endpoint, one HTTP request per call; {@see Batcher} splits large jobs to fit a plan.
  * Retries and caching are left to the HTTP client and the application.
@@ -58,8 +57,8 @@ final readonly class LectoClient
     }
 
     /**
-     * A client over the PSR-18 client and PSR-17 factories installed in the project (Symfony HttpClient, Guzzle,
-     * ...), found by php-http/discovery. Pass $http to choose the client yourself.
+     * A client over the PSR-18 client and PSR-17 factories installed in the project (Symfony HttpClient or any
+     * other), found by php-http/discovery. Pass $http to choose the client yourself.
      */
     public static function create(#[\SensitiveParameter] string $apiKey, ?ClientInterface $http = null, string $baseUri = self::BASE_URI): self
     {

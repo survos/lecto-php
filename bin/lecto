@@ -1,0 +1,209 @@
+#!/usr/bin/env php
+<?php
+
+/*
+ * A small console for the Lecto Translation API, built on survos/lecto-php.
+ *
+ *   composer install
+ *   export LECTO_API_KEY=your-key
+ *   bin/lecto                                   interactive: type a line, see it in every language
+ *   bin/lecto translate "Add to cart" --to=es --to=de --context="Online shop"
+ *   bin/lecto detect "Jó napot" "Dobrý den"
+ *   bin/lecto languages
+ *   bin/lecto account
+ */
+
+declare(strict_types=1);
+
+require dirname(__DIR__).'/vendor/autoload.php';
+
+use Survos\Lecto\Batcher;
+use Survos\Lecto\Exception\LectoException;
+use Survos\Lecto\LectoClient;
+use Survos\Lecto\Model\Dictionary;
+use Survos\Lecto\Model\Formality;
+use Survos\Lecto\Model\TranslateRequest;
+use Survos\Lecto\Model\TranslateResponse;
+use Survos\Lecto\Plan;
+use Symfony\Component\Console\Application;
+use Symfony\Component\Console\Attribute\Argument;
+use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Attribute\AskChoice;
+use Symfony\Component\Console\Attribute\Option;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Style\SymfonyStyle;
+
+/** The client, from LECTO_API_KEY (or a hidden prompt in interactive mode). */
+function lecto(?SymfonyStyle $io = null): LectoClient
+{
+    $key = getenv('LECTO_API_KEY') ?: ($io?->askHidden('Lecto API key (or set LECTO_API_KEY)') ?? '');
+    if ('' === $key) {
+        throw new \RuntimeException('Set LECTO_API_KEY (from the Lecto dashboard).');
+    }
+
+    return LectoClient::create($key);
+}
+
+/** One row per text, one column per target language. @param list<string> $texts */
+function table(SymfonyStyle $io, array $texts, TranslateResponse $response): void
+{
+    $rows = [];
+    foreach ($texts as $i => $text) {
+        $rows[] = [$text, ...array_map(static fn (string $to): string => $response->texts($to)[$i], $response->targets())];
+    }
+    $io->table(['', ...$response->targets()], $rows);
+    $io->writeln(sprintf('<comment>%d characters, %d request(s)</comment>', $response->translatedCharacters, $response->requests));
+}
+
+/** @param list<string> $keep @param list<string> $to */
+function keep(string $from, array $to, array $keep): array
+{
+    return [] === $keep ? [] : array_map(static fn (string $t): Dictionary => Dictionary::keep($from, $t, $keep), $to);
+}
+
+/** "es, de fr" -> ['es', 'de', 'fr'] @return list<string> */
+function codes(string $list): array
+{
+    return array_values(array_filter(preg_split('/[\s,]+/', $list) ?: []));
+}
+
+#[AsCommand('translate', 'Translate texts with the v2 endpoint')]
+final class TranslateCommand
+{
+    /**
+     * @param list<string> $texts
+     * @param list<string> $to
+     * @param list<string> $note
+     * @param list<string> $keep
+     */
+    public function __invoke(
+        SymfonyStyle $io,
+        #[Argument('Texts to translate')] array $texts,
+        #[Option('Target language (repeat for several)')] array $to = ['es'],
+        #[Option('Source language; detected when omitted')] ?string $from = null,
+        #[Option('Context for the whole batch, e.g. "Online shop buttons"')] ?string $context = null,
+        #[Option('A note per text, in order (repeat)')] array $note = [],
+        #[Option('Tone: more (formal) or less (informal)')] ?string $formality = null,
+        #[Option('Names or terms to leave untranslated (repeat)')] array $keep = [],
+        #[Option('Plan whose per-request limits the batch must fit: payg, flexible, sandbox, growth, business')] string $plan = 'payg',
+    ): int {
+        if ([] !== $keep && null === $from) {
+            $io->error('--keep needs --from: a glossary is for one language pair.');
+
+            return Command::INVALID;
+        }
+        $request = new TranslateRequest(
+            texts: $texts,
+            to: $to,
+            from: $from,
+            context: $context,
+            notes: [] === $note ? null : $note,
+            formality: match ($formality) { null => null, 'more' => Formality::More, 'less' => Formality::Less, default => throw new \InvalidArgumentException('--formality is more or less.') },
+            dictionaries: keep((string) $from, $to, $keep),
+        );
+        table($io, $texts, (new Batcher(lecto(), Plan::from($plan)))->translate($request));
+
+        return Command::SUCCESS;
+    }
+}
+
+#[AsCommand('detect', 'Detect the language of each text')]
+final class DetectCommand
+{
+    /** @param list<string> $texts */
+    public function __invoke(SymfonyStyle $io, #[Argument('Texts')] array $texts): int
+    {
+        $detected = lecto()->detect(...$texts)->detectedLanguages;
+        $io->table(['text', 'language'], array_map(null, $texts, $detected));
+
+        return Command::SUCCESS;
+    }
+}
+
+#[AsCommand('languages', 'List the supported languages')]
+final class LanguagesCommand
+{
+    public function __invoke(SymfonyStyle $io): int
+    {
+        $rows = [];
+        foreach (lecto()->languages() as $l) {
+            $rows[] = [$l->code, $l->displayName, $l->source ? 'yes' : '', $l->target ? 'yes' : ''];
+        }
+        $io->table(['code', 'language', 'source', 'target'], $rows);
+
+        return Command::SUCCESS;
+    }
+}
+
+#[AsCommand('account', 'Show the plan and this period\'s usage')]
+final class AccountCommand
+{
+    public function __invoke(SymfonyStyle $io): int
+    {
+        $a = lecto()->account();
+        $io->definitionList(
+            ['plan' => $a->plan.('' === $a->planStatus ? '' : " ($a->planStatus)")],
+            ['used' => number_format($a->usage).' characters'],
+            ['limit' => $a->usageLimit > 0 ? number_format($a->usageLimit).' characters' : 'none reported'],
+            ['period' => null === $a->periodStart ? 'none' : $a->periodStart->format('Y-m-d').' to '.$a->periodEnd?->format('Y-m-d')],
+        );
+
+        return Command::SUCCESS;
+    }
+}
+
+const LANGUAGES = ['en', 'es', 'fr', 'de', 'it', 'pt', 'nl', 'pl', 'cs', 'hu', 'ru', 'uk', 'tr', 'ar', 'he', 'hi', 'ja', 'ko', 'zh-CN', 'zh-TW'];
+
+#[AsCommand('interactive', 'Type a line, see it translated into every target language')]
+final class InteractiveCommand
+{
+    /** @param list<string> $to */
+    public function __invoke(
+        SymfonyStyle $io,
+        #[Argument('Source language')] #[AskChoice('Source language', choices: LANGUAGES, default: 'en')] string $from,
+        #[Argument('Target languages')] #[AskChoice('Target languages (comma-separated numbers or codes)', choices: LANGUAGES, default: 'es,fr,de')] array $to,
+        #[Option('Context for the texts, e.g. "Museum captions"')] ?string $context = null,
+    ): int {
+        $lecto = lecto($io);
+        $io->title('Lecto v2 — interactive');
+        $to = array_values(array_diff($to, [$from]));
+        $keep = [];
+        $io->writeln('<comment>Type text to translate. Commands: :to es,de  :from en  :context …  :keep Name, Other  :quit</comment>');
+
+        while (true) {
+            $line = trim((string) $io->ask(sprintf('%s → %s', $from ?: 'auto', implode(', ', $to))));
+            if ('' === $line) {
+                continue;
+            }
+            if (in_array($line, [':q', ':quit', ':exit'], true)) {
+                return Command::SUCCESS;
+            }
+            if (preg_match('/^:(to|from|context|keep)\s*(.*)$/', $line, $m)) {
+                match ($m[1]) {
+                    'to' => $to = codes($m[2]) ?: $to,
+                    'from' => $from = '' === $m[2] ? null : $m[2],
+                    'context' => $context = '' === $m[2] ? null : $m[2],
+                    'keep' => $keep = array_values(array_filter(array_map('trim', explode(',', $m[2])))),
+                };
+                $io->writeln(sprintf('<info>from %s, to %s, context %s, keep %s</info>', $from ?: 'auto', implode(', ', $to), $context ?? '-', implode(', ', $keep) ?: '-'));
+                continue;
+            }
+            try {
+                $request = new TranslateRequest([$line], $to, $from, $context, dictionaries: null === $from ? [] : keep($from, $to, $keep));
+                table($io, [$line], $lecto->translate($request));
+            } catch (LectoException $e) {
+                $io->error($e->getMessage());
+            }
+        }
+    }
+}
+
+$app = new Application('lecto', 'demo');
+foreach ([new InteractiveCommand(), new TranslateCommand(), new DetectCommand(), new LanguagesCommand(), new AccountCommand()] as $command) {
+    $app->addCommand($command);
+}
+// Bare `bin/lecto` is the interactive mode; its missing languages are then asked for (#[AskChoice]).
+if ([] === array_filter(array_slice($_SERVER['argv'], 1), static fn (string $a): bool => !str_starts_with($a, '-'))) {
+    $_SERVER['argv'][] = 'interactive';
+}
+$app->run();

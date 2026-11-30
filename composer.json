@@ -1,9 +1,17 @@
 {
     "name": "survos/lecto-php",
     "type": "library",
-    "description": "PHP client for the Lecto Translation API (v2 LLM translation, batching, glossaries). Works with any PSR-18 HTTP client: Symfony HttpClient, Guzzle, ...",
+    "description": "PHP client for the Lecto Translation API (v2 LLM translation, batching, glossaries). Works with any PSR-18 HTTP client, e.g. Symfony HttpClient.",
     "license": "MIT",
-    "keywords": ["lecto", "translation", "machine-translation", "api", "client", "psr-18", "i18n"],
+    "keywords": [
+        "lecto",
+        "translation",
+        "machine-translation",
+        "api",
+        "client",
+        "psr-18",
+        "i18n"
+    ],
     "homepage": "https://lecto.ai/docs",
     "autoload": {
         "psr-4": {
@@ -27,11 +35,10 @@
         "phpunit/phpunit": "^12.0 || ^13.0",
         "symfony/http-client": "^7.3 || ^8.0",
         "nyholm/psr7": "^1.8",
-        "guzzlehttp/guzzle": "^7.9"
+        "symfony/console": "^7.3 || ^8.0"
     },
     "suggest": {
-        "symfony/http-client": "PSR-18 client (Symfony\\Component\\HttpClient\\Psr18Client), with nyholm/psr7",
-        "guzzlehttp/guzzle": "PSR-18 client (GuzzleHttp\\Client) with its own PSR-17 factories (GuzzleHttp\\Psr7\\HttpFactory)"
+        "symfony/http-client": "PSR-18 client (Symfony\\Component\\HttpClient\\Psr18Client), with nyholm/psr7"
     },
     "config": {
         "allow-plugins": {

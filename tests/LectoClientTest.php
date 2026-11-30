@@ -4,11 +4,6 @@ declare(strict_types=1);
 
 namespace Survos\Lecto\Tests;
 
-use GuzzleHttp\Client as Guzzle;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
-use GuzzleHttp\Psr7\HttpFactory;
-use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Survos\Lecto\Batcher;
@@ -197,18 +192,5 @@ final class LectoClientTest extends TestCase
 
         self::assertSame('¡Hola, mundo!', $client->translateText('Hello, world!', to: 'es', from: 'en'));
         self::assertInstanceOf(LectoClient::class, LectoClient::create('k3y'), 'discovery finds a PSR-18 client and factories');
-    }
-
-    #[Test]
-    public function guzzleWorksWithItsOwnFactories(): void
-    {
-        $history = [];
-        $stack = HandlerStack::create(new MockHandler([new Response(200, [], '{"from":"en","translated_characters":5,"translations":[{"to":"de","translated":["Hallo"]}]}')]));
-        $stack->push(\GuzzleHttp\Middleware::history($history));
-        $client = new LectoClient(new Guzzle(['handler' => $stack]), 'k3y', new HttpFactory(), new HttpFactory());
-
-        self::assertSame('Hallo', $client->translate(TranslateRequest::single('Hello', 'de', 'en'))->text());
-        self::assertSame('k3y', $history[0]['request']->getHeaderLine('X-API-Key'));
-        self::assertSame('{"texts":["Hello"],"to":["de"],"from":"en"}', (string) $history[0]['request']->getBody());
     }
 }
